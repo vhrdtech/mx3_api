@@ -37,6 +37,52 @@ pub struct CreateCompany {
     pub name: String,
 }
 
+/// Adds and removes a company's synonyms, its other names (LAB-13); lab:write.
+pub const EP_COMPANY_SYNONYMS: &str = "/company/synonyms";
+
+/// The most names one [`SetSynonyms`] adds and removes together.
+pub const SYNONYMS_MAX: usize = 100;
+
+/// Adds and removes other names of one company (LAB-13).
+///
+/// Maker matching takes a synonym as the company's own name. All or nothing: a refused name changes nothing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SetSynonyms {
+    /// The company: its id ("12" or "#12") or a name, its synonyms included (case ignored). A synonym means the
+    /// company it names. Never "Unknown".
+    pub company: String,
+    /// Names to add. Refused: a name another company has, as its own or as a synonym, and the company's own name.
+    /// A name the company has as a synonym already is answered in [`SynonymsSet::already`].
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Synonyms of the company to remove. Refused: a name that is not one of its synonyms, and a synonym that
+    /// parts, orders or BOMs still name as their company.
+    #[serde(default)]
+    pub remove: Vec<String>,
+}
+
+/// The answer to [`SetSynonyms`].
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SynonymsSet {
+    /// The company after the change, with all its synonyms
+    pub company: Company,
+    /// Names added as synonyms now
+    pub added: Vec<String>,
+    /// Names the company had as synonyms already
+    pub already: Vec<String>,
+    /// Synonyms removed
+    pub removed: Vec<String>,
+}
+
+/// Adds and removes a company's synonyms (LAB-13).
+#[cfg(feature = "client")]
+pub fn set_synonyms(
+    c: &crate::blocking::BlockingClient,
+    q: &SetSynonyms,
+) -> anyhow::Result<SynonymsSet> {
+    c.post_json(q, EP_COMPANY_SYNONYMS)
+}
+
 #[cfg(feature = "client")]
 impl MxClient {
     pub fn get_companies(&self, marker: &'static str) -> Promise<Vec<Company>> {
@@ -189,6 +235,19 @@ mod tests {
                 .collect(),
             digikey_ids: vec![],
         }
+    }
+
+    #[test]
+    fn set_synonyms_takes_add_or_remove_alone() {
+        let q: SetSynonyms =
+            serde_json::from_str(r##"{"company": "#3953", "add": ["Smiths Interconnect / IDI"]}"##)
+                .unwrap();
+        assert_eq!(q.add, ["Smiths Interconnect / IDI"]);
+        assert_eq!(q.remove, Vec::<String>::new());
+        let q: SetSynonyms =
+            serde_json::from_str(r#"{"company": "Smiths", "remove": ["IDI"]}"#).unwrap();
+        assert_eq!(q.add, Vec::<String>::new());
+        assert_eq!(q.remove, ["IDI"]);
     }
 
     #[test]

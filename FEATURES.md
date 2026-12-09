@@ -31,6 +31,7 @@ Code comments also name IDs of the mx3 application's own tracker (`PRM-17`, `BOM
 - **LAB-10 part-merge** (done): `MergePart` moves a stub's holdings into the part with a maker and retires it (LAB-11); `dry_run` counts; `PartMerged` says what moved. `mx3_api_lab/src/endpoints/part_merge.rs`.
 - **LAB-11 part-merged-into** (done): `Part.merged_into` names the part a retired stub was merged into, chain followed; `PartMerged.frozen_lines` counts frozen BOM lines left on the stub. `mx3_api_lab/src/endpoints/part.rs`.
 - **LAB-12 part-add** (done): `AddParts` creates parts by MPN and maker with no stock and no box, with parameters and an optional crawl; an existing part of that MPN and maker is answered (`PartAdded.created`), with its maker-less stubs. `mx3_api_lab/src/endpoints/part_add.rs`.
+- **LAB-13 company-synonyms** (done): `SetSynonyms` adds and removes a company's other names, all or nothing; `SynonymsSet` says what was added, already there and removed. `EP_COMPANY_SYNONYMS`, `set_synonyms`. `mx3_api_lab/src/endpoints/companies.rs`.
 
 ## Dropped and superseded
 

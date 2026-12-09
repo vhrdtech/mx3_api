@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- `SetSynonyms`, `SynonymsSet` and `EP_COMPANY_SYNONYMS`: add and remove a company's synonyms (LAB-13).
 - `AddParts`, `PartsAdded` and `EP_PART_ADD`: create parts by MPN and maker, no stock, optional crawl (LAB-12).
 - `Part.merged_into` and `PartMerged.frozen_lines`: a merged stub is retired, not deleted. Wire change (LAB-11).
 - `Watched`, `Unwatch` and `EP_PART_WATCHED`, `EP_PART_UNWATCH`: list and stop crawler watches (LAB-8).
