@@ -15,6 +15,7 @@ pub mod mpn;
 pub mod parameter;
 pub mod params;
 pub mod part;
+pub mod part_add;
 pub mod part_merge;
 pub mod pcb;
 pub mod search;
