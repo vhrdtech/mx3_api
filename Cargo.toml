@@ -20,6 +20,10 @@ chrono = { version = "0.4", default-features = false, features = [
   "serde",
   "std",
 ] }
+# gzip bodies in the client tests (LAB-14): the pure Rust backend (miniz_oxide)
+flate2 = { version = "1.1", default-features = false, features = [
+  "rust_backend",
+] }
 human-repr = "1.1"
 itertools = "0.14"
 # Part-number schemes: engine and scheme files, no CLI. The tag matches mx3's, so both resolve to one copy.

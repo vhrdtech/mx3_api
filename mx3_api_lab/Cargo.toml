@@ -30,8 +30,10 @@ human-repr.workspace = true
 itertools.workspace = true
 mpn_schemes.workspace = true
 mx3_api_core.workspace = true
+# gzip: ask for compressed answers and decode them (pure Rust, miniz_oxide)
 reqwest = { workspace = true, optional = true, features = [
   "blocking",
+  "gzip",
   "json",
   "multipart",
 ] }
@@ -45,6 +47,9 @@ thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 url.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
 
 [lints]
 workspace = true

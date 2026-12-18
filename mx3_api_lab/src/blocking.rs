@@ -23,6 +23,8 @@ impl BlockingClient {
             .connect_timeout(Duration::from_secs(3))
             .timeout(Duration::from_secs(30))
             .tcp_keepalive(Some(Duration::from_secs(180)))
+            // asks for gzip answers and decodes them: a BOM's JSON shrinks about tenfold (LAB-14)
+            .gzip(true)
             .build()
             .expect("reqwest::Client::build()");
         Self {
@@ -160,6 +162,50 @@ fn build_request_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    /// A server for one request: answers `body` gzip-compressed and hands back the request's header lines
+    fn gzip_server(body: &[u8]) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let mut gz = flate2::write::GzEncoder::new(vec![], flate2::Compression::default());
+        gz.write_all(body).unwrap();
+        let gz = gz.finish().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let headers: Vec<String> = BufReader::new(stream.try_clone().unwrap())
+                .lines()
+                .map(Result::unwrap)
+                .take_while(|l| !l.is_empty())
+                .collect();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-encoding: gzip\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n",
+                gz.len()
+            )
+            .unwrap();
+            stream.write_all(&gz).unwrap();
+            headers
+        });
+        (url, server)
+    }
+
+    #[test]
+    fn asks_for_gzip_and_decodes_it() {
+        let names: Vec<String> = (0..20_000).map(|i| format!("part {i}")).collect();
+        let body = serde_json::to_vec(&names).unwrap();
+        let (url, server) = gzip_server(&body);
+        let got: Vec<String> = BlockingClient::new(url).get_json("get_names").unwrap();
+        assert_eq!(got, names, "the gzip answer decodes to what was sent");
+        let headers = server.join().unwrap();
+        assert!(
+            headers
+                .iter()
+                .any(|h| h.to_ascii_lowercase().starts_with("accept-encoding: gzip")),
+            "the request asks for gzip: {headers:?}"
+        );
+    }
 
     #[test]
     fn a_404_names_the_version_gap() {

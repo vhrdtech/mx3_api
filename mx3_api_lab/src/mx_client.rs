@@ -99,6 +99,8 @@ async fn request_dispatcher(
         .http2_keep_alive_interval(Some(Duration::from_secs(10)))
         .http2_keep_alive_timeout(Duration::from_secs(3))
         .http2_keep_alive_while_idle(true)
+        // asks for gzip answers and decodes them: a BOM's JSON shrinks about tenfold (LAB-14)
+        .gzip(true)
         .build()
         .expect("reqwest::Client::build()");
     let mut base_url = Arc::new(base_url);
