@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- `PickFactsRequest`, `EP_PICK_FACTS` and `pick_facts`: a pick's facts in one call, not whole family BOMs (LAB-15).
 - Both clients ask for gzip answers and decode them; a BOM's JSON shrinks about tenfold (LAB-14).
 - `SetSynonyms`, `SynonymsSet` and `EP_COMPANY_SYNONYMS`: add and remove a company's synonyms (LAB-13).
 - `AddParts`, `PartsAdded` and `EP_PART_ADD`: create parts by MPN and maker, no stock, optional crawl (LAB-12).
@@ -33,3 +34,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - `LookupPartResult::NotUnique` carries `MpnMaker` (part and maker name) instead of bare part ids. Wire change (LAB-7).
 - Clients send `User-Agent: mx3_api/<version>`, the library's version, not the application's (CORE-2).
+
+### Removed
+
+- `PickContext` and `pick_context`; `family_use` takes choice rows and `tidy_plan` the facts (LAB-15).

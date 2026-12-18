@@ -107,6 +107,20 @@ pub const EP_REMOVE_CHOICES: &str = "/remove_bom_item_part_choices";
 /// BOM-26: set or clear a line's match-group text
 pub const EP_SET_MATCH: &str = "/set_bom_item_match";
 
+/// BOM-25: what the pick rule knows about some parts, in one call (LAB-15); answers `Vec<bom::pick::ChoiceFacts>`
+pub const EP_PICK_FACTS: &str = "/bom/pick_facts";
+/// The most parts one pick-facts request may name
+pub const PICK_FACTS_PARTS_MAX: usize = 2000;
+
+/// The parts whose pick facts to give, and the PCB whose family's BOMs count as using them
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PickFactsRequest {
+    pub parts: Vec<PartId>,
+    pub pcb: Option<PcbId>,
+    /// A BOM of the family that does not count (the one `mx3 bom tidy` cleans up)
+    pub exclude: Option<BomId>,
+}
+
 /// BOM-26: a line's match-group text, or `None` to clear it (`mx3 bom line --match`/`--no-match`)
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SetBomItemMatch {

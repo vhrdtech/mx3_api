@@ -15,16 +15,18 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::{Display, Formatter};
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "client")]
 use crate::blocking::BlockingClient;
 use crate::bom::import::ImportItems;
 #[cfg(feature = "client")]
 use crate::bom::import::{BomTable, PreparedBom};
+use crate::endpoints::bom::{Bom, BomId, BomItem, BomItemId};
 #[cfg(feature = "client")]
-use crate::endpoints::bom::BomItemCandidates;
-use crate::endpoints::bom::{Bom, BomId, BomItemId};
+use crate::endpoints::bom::{
+    BomItemCandidates, EP_PICK_FACTS, PICK_FACTS_PARTS_MAX, PickFactsRequest,
+};
 use crate::endpoints::companies::{Company, CompanyId};
 #[cfg(feature = "client")]
 use crate::endpoints::part::LookupPartResult;
@@ -34,8 +36,8 @@ use crate::endpoints::pcb::{Pcb, PcbId};
 /// The maker name of the placeholder company parts get when imported without one
 pub const UNKNOWN_MAKER: &str = "Unknown";
 
-/// What the rule knows about one part of an MPN
-#[derive(Clone, Debug, Serialize)]
+/// What the rule knows about one part of an MPN; the answer of [`EP_PICK_FACTS`](crate::endpoints::bom::EP_PICK_FACTS)
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChoiceFacts {
     pub part: PartId,
     pub mpn: String,
@@ -314,21 +316,38 @@ pub fn family_pcbs(pcbs: &[Pcb], pcb: PcbId) -> HashSet<PcbId> {
 /// Parts the family's BOMs use for their MPN: part → BOMs
 pub type FamilyUse = HashMap<PartId, Vec<BomId>>;
 
-/// The parts `boms` use: a line's real choice counts when it is the only real choice with its MPN on that line,
-/// so a line that holds several makers of one MPN (what this rule cleans up) decides nothing
-pub fn family_use<'a>(boms: impl IntoIterator<Item = &'a Bom>) -> FamilyUse {
+/// A real part choice on a line of a family BOM, with its part's MPN
+#[derive(Clone, Debug)]
+pub struct FamilyChoice {
+    pub bom: BomId,
+    pub item: BomItemId,
+    pub part: PartId,
+    pub mpn: String,
+}
+
+/// The parts the family's BOMs use.
+///
+/// A line's real choice counts when it is the only real choice with its MPN on that line, so a line that holds
+/// several makers of one MPN (what this rule cleans up) decides nothing.
+pub fn family_use(choices: &[FamilyChoice]) -> FamilyUse {
+    let mut lines: HashMap<(BomItemId, String), (BomId, Vec<PartId>)> = HashMap::new();
+    for c in choices {
+        let (_, parts) = lines
+            .entry((c.item, c.mpn.trim().to_uppercase()))
+            .or_insert_with(|| (c.bom, vec![]));
+        parts.push(c.part);
+    }
     let mut used: FamilyUse = HashMap::new();
-    for bom in boms {
-        for item in &bom.items {
-            for parts in by_mpn(&item.part_choices, &bom.referenced_parts).values() {
-                if let [part] = parts[..] {
-                    let boms = used.entry(part).or_default();
-                    if !boms.contains(&bom.id) {
-                        boms.push(bom.id);
-                    }
-                }
+    for (bom, parts) in lines.into_values() {
+        if let [part] = parts[..] {
+            let boms = used.entry(part).or_default();
+            if !boms.contains(&bom) {
+                boms.push(bom);
             }
         }
+    }
+    for boms in used.values_mut() {
+        boms.sort_unstable_by_key(|b| b.0);
     }
     used
 }
@@ -346,6 +365,18 @@ fn by_mpn(choices: &[PartId], parts: &HashMap<PartId, Part>) -> HashMap<String, 
     map
 }
 
+/// The pick facts of parts, by part
+pub type FactsByPart = HashMap<PartId, ChoiceFacts>;
+
+/// The maker of `part` as `facts` know it, "?" when they don't
+pub fn maker_of<'a>(facts: &'a FactsByPart, part: &PartId) -> &'a str {
+    facts
+        .get(part)
+        .map(|f| f.maker.as_str())
+        .filter(|m| !m.is_empty())
+        .unwrap_or("?")
+}
+
 /// One line of `mx3 bom tidy`: several real choices with one MPN, of which one stays
 #[derive(Clone, Debug, Serialize)]
 pub struct TidyLine {
@@ -355,13 +386,9 @@ pub struct TidyLine {
     pub pick: Pick,
 }
 
-/// The lines of `bom` with several real choices of one MPN and what the rule keeps of each
-pub fn tidy_plan(
-    bom: &Bom,
-    companies: &HashMap<CompanyId, Company>,
-    family: &FamilyUse,
-) -> Vec<TidyLine> {
-    let mut plan = vec![];
+/// The real choices of `bom`'s lines grouped by MPN, where a group has several parts: what tidy decides between
+fn tidy_groups(bom: &Bom) -> Vec<(&BomItem, Vec<PartId>)> {
+    let mut out = vec![];
     for item in &bom.items {
         let mut groups: Vec<(String, Vec<PartId>)> =
             by_mpn(&item.part_choices, &bom.referenced_parts)
@@ -369,73 +396,71 @@ pub fn tidy_plan(
                 .filter(|(_, parts)| parts.len() > 1)
                 .collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
-        for (_, parts) in groups {
-            let facts: Vec<ChoiceFacts> = parts
-                .iter()
-                .filter_map(|id| bom.referenced_parts.get(id))
-                .map(|p| ChoiceFacts::of_part(p, companies, family))
-                .collect();
-            if let Some(pick) = pick(&facts, None) {
-                plan.push(TidyLine {
-                    item_id: item.id,
-                    designators: item.designators.clone(),
-                    mpn: facts[0].mpn.clone(),
-                    pick,
-                });
-            }
+        out.extend(groups.into_iter().map(|(_, parts)| (item, parts)));
+    }
+    out
+}
+
+/// The parts tidy needs the facts of: those sharing an MPN with another real choice of their line
+pub fn tidy_parts(bom: &Bom) -> HashSet<PartId> {
+    tidy_groups(bom)
+        .into_iter()
+        .flat_map(|(_, parts)| parts)
+        .collect()
+}
+
+/// The lines of `bom` with several real choices of one MPN and what the rule keeps of each; `facts` holds the
+/// facts of [`tidy_parts`]
+pub fn tidy_plan(bom: &Bom, facts: &FactsByPart) -> Vec<TidyLine> {
+    let mut plan = vec![];
+    for (item, parts) in tidy_groups(bom) {
+        let facts: Vec<ChoiceFacts> = parts
+            .iter()
+            .filter_map(|id| facts.get(id))
+            .cloned()
+            .collect();
+        if let Some(pick) = pick(&facts, None) {
+            plan.push(TidyLine {
+                item_id: item.id,
+                designators: item.designators.clone(),
+                mpn: facts[0].mpn.clone(),
+                pick,
+            });
         }
     }
     plan
 }
 
-/// What the rule needs besides the parts: the companies with their synonyms and what the PCB family uses
-#[derive(Default)]
-pub struct PickContext {
-    pub companies: HashMap<CompanyId, Company>,
-    pub family: FamilyUse,
-}
-
-impl PickContext {
-    pub fn maker(&self, part: Option<&Part>) -> &str {
-        part.and_then(|p| self.companies.get(&p.mfg))
-            .map(|c| c.name.as_str())
-            .unwrap_or("?")
-    }
-}
-
-/// `mx3 bom import`'s lines with the picks, and the parts several of them share
+/// `mx3 bom import`'s lines with the picks, and the facts of the parts several of them share
 pub struct ImportRun {
     pub items: ImportItems,
-    pub context: PickContext,
-    pub shared: HashMap<PartId, Part>,
+    pub facts: FactsByPart,
 }
 
 #[cfg(feature = "client")]
 impl BlockingClient {
-    /// Companies, and the parts the BOMs of `pcb`'s family other than `exclude` use
-    pub fn pick_context(
+    /// What the pick rule knows about `parts`, the use by the BOMs of `pcb`'s family other than `exclude`
+    /// included: one call per [`PICK_FACTS_PARTS_MAX`] parts (LAB-15)
+    pub fn pick_facts(
         &self,
+        parts: impl IntoIterator<Item = PartId>,
         pcb: Option<PcbId>,
         exclude: Option<BomId>,
-    ) -> anyhow::Result<PickContext> {
-        let companies = self
-            .get_companies()?
-            .into_iter()
-            .map(|c| (c.id, c))
-            .collect();
-        let mut boms = vec![];
-        if let Some(pcb) = pcb {
-            let family = family_pcbs(&self.get_pcbs()?, pcb);
-            for h in self.get_bom_headers()? {
-                if h.pcb_id.is_some_and(|p| family.contains(&p)) && Some(h.id) != exclude {
-                    boms.push(self.get_bom(h.id)?);
-                }
-            }
+    ) -> anyhow::Result<FactsByPart> {
+        let mut parts: Vec<PartId> = parts.into_iter().collect();
+        parts.sort_unstable_by_key(|p| p.0);
+        parts.dedup();
+        let mut facts = HashMap::with_capacity(parts.len());
+        for chunk in parts.chunks(PICK_FACTS_PARTS_MAX) {
+            let q = PickFactsRequest {
+                parts: chunk.to_vec(),
+                pcb,
+                exclude,
+            };
+            let answer: Vec<ChoiceFacts> = self.post_json(&q, EP_PICK_FACTS)?;
+            facts.extend(answer.into_iter().map(|f| (f.part, f)));
         }
-        Ok(PickContext {
-            companies,
-            family: family_use(&boms),
-        })
+        Ok(facts)
     }
 
     /// The lines of a BOM file for `pcb`: part numbers looked up, and one real choice picked where several parts
@@ -448,42 +473,39 @@ impl BlockingClient {
     ) -> anyhow::Result<ImportRun> {
         let lookup = table.lookup_request(prepared);
         let result = self.lookup_parts(&lookup)?;
-        let mut shared: HashMap<PartId, Part> = HashMap::new();
-        for r in &result.parts {
-            if let LookupPartResult::NotUnique(makers) = r {
-                for m in makers {
-                    if let std::collections::hash_map::Entry::Vacant(e) = shared.entry(m.part) {
-                        e.insert(self.get_part(m.part)?);
-                    }
-                }
-            }
-        }
-        let context = if shared.is_empty() {
-            PickContext::default()
+        let shared: HashSet<PartId> = result
+            .parts
+            .iter()
+            .filter_map(|r| match r {
+                LookupPartResult::NotUnique(makers) => Some(makers.iter().map(|m| m.part)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let facts = if shared.is_empty() {
+            HashMap::new()
         } else {
-            self.pick_context(Some(pcb), None)?
+            self.pick_facts(shared, Some(pcb), None)?
         };
         let items = table.create_bom_items(prepared, &lookup, Some(&result), |ids, maker| {
-            let facts: Vec<ChoiceFacts> = ids
-                .iter()
-                .filter_map(|id| shared.get(id))
-                .map(|p| ChoiceFacts::of_part(p, &context.companies, &context.family))
-                .collect();
+            let facts: Vec<ChoiceFacts> =
+                ids.iter().filter_map(|id| facts.get(id)).cloned().collect();
             pick(&facts, maker)
         });
-        Ok(ImportRun {
-            items,
-            context,
-            shared,
-        })
+        Ok(ImportRun { items, facts })
     }
 
-    /// `mx3 bom tidy`'s plan for a BOM; nothing is changed
-    pub fn tidy_plan(&self, bom: BomId) -> anyhow::Result<(Bom, PickContext, Vec<TidyLine>)> {
+    /// `mx3 bom tidy`'s plan for a BOM, with the facts of the parts it decides between; nothing is changed
+    pub fn tidy_plan(&self, bom: BomId) -> anyhow::Result<(Bom, FactsByPart, Vec<TidyLine>)> {
         let bom = self.get_bom(bom)?;
-        let context = self.pick_context(bom.header.pcb_id, Some(bom.id))?;
-        let plan = tidy_plan(&bom, &context.companies, &context.family);
-        Ok((bom, context, plan))
+        let parts = tidy_parts(&bom);
+        let facts = if parts.is_empty() {
+            HashMap::new()
+        } else {
+            self.pick_facts(parts, bom.header.pcb_id, Some(bom.id))?
+        };
+        let plan = tidy_plan(&bom, &facts);
+        Ok((bom, facts, plan))
     }
 
     /// Carries out a tidy plan: each line's other parts become candidates
@@ -613,6 +635,42 @@ pub(crate) mod tests {
         assert!(!f.matches_maker("NXP"));
         assert!(!three_makers()[0].matches_maker("Unknown"));
         assert!(three_makers()[1].matches_maker("NXP Semiconductors"));
+    }
+
+    #[test]
+    fn family_use_counts_lines_with_one_part_per_mpn() {
+        let c = |bom, item, part, mpn: &str| FamilyChoice {
+            bom: BomId(bom),
+            item: BomItemId(item),
+            part: PartId(part),
+            mpn: mpn.into(),
+        };
+        let used = family_use(&[
+            // two makers of one MPN on a line: neither counts; the other MPN of that line does
+            c(30, 1, 1, "BAT54"),
+            c(30, 1, 2, "bat54 "),
+            c(30, 1, 3, "LM358"),
+            // part 2 alone on lines of two BOMs, twice on one of them
+            c(30, 2, 2, "BAT54"),
+            c(29, 3, 2, "BAT54"),
+            c(29, 4, 2, "BAT54"),
+        ]);
+        assert_eq!(used.get(&PartId(1)), None);
+        assert_eq!(used[&PartId(2)], vec![BomId(29), BomId(30)]);
+        assert_eq!(used[&PartId(3)], vec![BomId(30)]);
+    }
+
+    #[test]
+    fn facts_round_trip_in_json() {
+        let f = &three_makers()[1];
+        let back: ChoiceFacts = serde_json::from_str(&serde_json::to_string(f).unwrap()).unwrap();
+        assert_eq!(
+            (back.part, back.created, back.discontinued),
+            (f.part, f.created, true)
+        );
+        let facts: FactsByPart = three_makers().into_iter().map(|f| (f.part, f)).collect();
+        assert_eq!(maker_of(&facts, &PartId(2)), "NXP USA Inc.");
+        assert_eq!(maker_of(&facts, &PartId(9)), "?");
     }
 
     fn pcb(id: i32, name: &str, parent: Option<i32>) -> Pcb {

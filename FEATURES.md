@@ -33,6 +33,7 @@ Code comments also name IDs of the mx3 application's own tracker (`PRM-17`, `BOM
 - **LAB-12 part-add** (done): `AddParts` creates parts by MPN and maker with no stock and no box, with parameters and an optional crawl; an existing part of that MPN and maker is answered (`PartAdded.created`), with its maker-less stubs. `mx3_api_lab/src/endpoints/part_add.rs`.
 - **LAB-13 company-synonyms** (done): `SetSynonyms` adds and removes a company's other names, all or nothing; `SynonymsSet` says what was added, already there and removed. `EP_COMPANY_SYNONYMS`, `set_synonyms`. `mx3_api_lab/src/endpoints/companies.rs`.
 - **LAB-14 gzip-answers** (done): both clients ask for gzip answers and decode them (reqwest `gzip`, pure Rust). A BOM's JSON shrinks about tenfold; a server that answers plain still works. `mx3_api_lab/src/blocking.rs`, `mx_client.rs`.
+- **LAB-15 pick-facts** (done): `EP_PICK_FACTS` answers what the pick rule (`bom::pick`) knows about given parts. That is the maker and its synonyms, stock, lifecycle, and the BOMs of the PCB family that use each part. `import_items` and `tidy_plan` make one such call. Before, they read every family BOM, the company list and each part. `family_use` works on `FamilyChoice` rows, so a server computes it from SQL. `mx3_api_lab/src/bom/pick.rs`.
 
 ## Dropped and superseded
 
