@@ -4,6 +4,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
 ### Added
 
 - `PickFactsRequest`, `EP_PICK_FACTS` and `pick_facts`: a pick's facts in one call, not whole family BOMs (LAB-15).

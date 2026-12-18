@@ -3,7 +3,7 @@ resolver = "3"
 members = ["mx3_api_core", "mx3_api_lab"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 authors = ["Roman Isaikin <romix.lab@gmail.com>"]
@@ -11,7 +11,7 @@ license = "MIT"
 repository = "https://github.com/vhrdtech/mx3_api"
 
 [workspace.dependencies]
-mx3_api_core = { path = "mx3_api_core", version = "0.1.0", default-features = false }
+mx3_api_core = { path = "mx3_api_core", version = "0.1.1", default-features = false }
 
 anyhow = "1.0"
 base64 = "0.22"
