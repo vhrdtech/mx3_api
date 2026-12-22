@@ -35,7 +35,13 @@ jobs:
         with:
           tool: just@1.59.0,cargo-binstall@1.31.0
       # spl has no prebuilt release; its own build warnings are not this repository's
-      - run: cargo install --locked --git https://github.com/romixlab/spirit_level --tag v0.20.0 spirit_level_cli
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: spl
+        with:
+          path: ~/.cargo/bin/spl
+          key: spl-v0.20.0-${{ runner.os }}-${{ runner.arch }}
+      - if: steps.spl.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/romixlab/spirit_level --tag v0.20.0 spirit_level_cli
         env:
           CARGO_BUILD_WARNINGS: warn
       # the tools spl's adapters run, at the versions spl is tested against
