@@ -10,3 +10,31 @@ extends = ["medium", "ai"]
 [lints.no-sys-crates]
 allow = ["cc", "wasm-bindgen-shared"]
 reason = "cc builds psm (pest's stack guard, through rvariant's si_dynamic parser) and ring under rustls with `client`; wasm-bindgen-shared is in the lock for chrono on wasm only; AGENTS.md \"Dependencies\""
+
+[lints.commit-subject-length]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.commit-body-lines]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.commit-prose]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.commit-tested-line]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.commit-mixed-move]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.fixes-tag]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
+
+[lints.fix-without-test]
+base = "origin/main"
+reason = "a CI checkout has no local main branch"
